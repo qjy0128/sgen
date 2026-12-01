@@ -1,7 +1,7 @@
 {
   "name": "sgen",
-  "version": "0.6.1",
-  "description": "面向 Agent 的免费生图/生视频命令行工具与 DeepSeek Harness 插件（商汤 SenseNova + Agnes）",
+  "version": "0.7.0",
+  "description": "面向 Agent 的生图/生视频命令行工具与 DeepSeek Harness 插件（商汤 SenseNova + Agnes 免费默认，另支持 MiniMax）",
   "type": "module",
   "bin": {
     "sgen": "bin/sgen.js"
@@ -47,7 +47,8 @@
     "dsh",
     "dsh-plugin",
     "sensenova",
-    "agnes"
+    "agnes",
+    "minimax"
   ],
   "scripts": {
     "test": "node --test 'test/*.test.js'",

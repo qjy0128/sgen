@@ -59,6 +59,7 @@ export async function runPlayground(config, history, input, { signal } = {}) {
   const prompt = text(input.prompt, 'prompt', 32_000)
   if (!prompt) throw invalid('提示词不能为空')
   const model = text(input.model, 'model')
+  const provider = text(input.provider, 'provider', 40)
   const size = text(input.size, 'size', 40)
   const ratio = text(input.ratio, 'ratio', 40)
   const images = await materializeImages(input.images)
@@ -67,6 +68,7 @@ export async function runPlayground(config, history, input, { signal } = {}) {
     await fsp.mkdir(config.playgroundDir, { recursive: true, mode: 0o700 })
     const argv = [kind]
     if (model) argv.push('--model', model)
+    if (provider) argv.push('--provider', provider)
     if (size) argv.push('--size', size)
     if (ratio) argv.push('--ratio', ratio)
     if (kind === 'video' && input.seconds !== undefined && input.seconds !== '') {

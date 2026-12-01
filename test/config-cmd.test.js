@@ -81,6 +81,26 @@ test('config init：答 n 或空 → international（默认）', async () => {
   }
 })
 
+test('config init：完整 6 行输入同时配置四套通道与 MiniMax 优先级', async () => {
+  const home = tmpDir('sgen-home-')
+  try {
+    const r = await run(['config', 'init'], {
+      env: { HOME: home.dir },
+      stdin: 'sk-sn\nak-ag\nN\nsk-cn-1,sk-cn-2\nsk-io-1\nminimax,minimaxcn\n',
+    })
+    assert.equal(r.code, 0)
+    const cfg = readConfig(home.dir)
+    assert.deepEqual(cfg.providers.sensenova.api_keys, ['sk-sn'])
+    assert.deepEqual(cfg.providers.agnes.api_keys, ['ak-ag'])
+    assert.equal(cfg.providers.agnes.region, 'international')
+    assert.deepEqual(cfg.providers.minimaxcn.api_keys, ['sk-cn-1', 'sk-cn-2'])
+    assert.deepEqual(cfg.providers.minimax.api_keys, ['sk-io-1'])
+    assert.deepEqual(cfg.minimax_order, ['minimax', 'minimaxcn'])
+  } finally {
+    home.cleanup()
+  }
+})
+
 test('config init：保留已有 base_url 覆写', async () => {
   const home = tmpDir('sgen-home-')
   try {

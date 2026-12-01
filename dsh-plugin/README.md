@@ -60,10 +60,11 @@ plugin_manager install_bundle /Users/qjy0128/Coding/sgen/dsh-plugin
 
 ### 侧栏直接配置
 
-打开侧栏 `sgen` → **连接与模型**，商汤 SenseNova 和 Agnes 使用两张独立卡片，不需要切换或选中服务商：
+打开侧栏 `sgen` → **连接与模型**，商汤 SenseNova、Agnes 和 MiniMax 使用三张独立卡片：
 
-- **API Key**：每家都有独立输入框，标题显示已保存数量；多把 Key 用英文逗号分隔，留空表示保留已有 Key，面板不会回显原文；
-- **默认模型**：每张卡片只列所属供应商的内置模型，图片和视频分别单选；勾选后点击“保存配置”生效；
+- **API Key**：商汤与 Agnes 各一个输入框；MiniMax 单张卡片内**同时提供国内版（`minimaxcn`）与国际版（`minimax`）两个 API Key 输入框**，可同时配置并生效；多把 Key 用英文逗号分隔，留空表示保留已有 Key，面板不会回显原文；
+- **MiniMax 使用优先级**：就在 MiniMax 卡片内设置 `minimaxcn,minimax`（国内优先）、`minimax,minimaxcn`（国际优先）或锁定单区；试验场选用 MiniMax 模型时也可按次指定通道；
+- **默认模型**：三家卡片内的内置模型（MiniMax 仅列 H3 系列生图与生视频模型）均可勾选设为默认图片或默认视频模型；勾选后点击“保存配置”生效；
 - **当前默认模型**：配置区底部只读展示已保存的默认图片模型和默认视频模型，不接受直接编辑。
 
 保存仍由 SGeN CLI 写入 `~/.sgen/config.json`（权限 `0600`），无需重启，后续生成和命令行共用同一份配置。
@@ -99,14 +100,14 @@ plugin_manager install_bundle /Users/qjy0128/Coding/sgen/dsh-plugin
 
 | 工具 | 用途 |
 | --- | --- |
-| `sgen_image` | 文生图、图生图、多图合成；默认 `sensenova-u1.5-lite`，可选 `agnes-image-2.5-flash` |
-| `sgen_video` | 文生视频、首帧/首尾帧、参考图/音频；默认 `agnes-video-2.5-flash` |
+| `sgen_image` | 文生图、图生图、多图合成；默认 `sensenova-u1.5-lite`（免费），可选 Agnes / MiniMax |
+| `sgen_video` | 文生视频、首帧/首尾帧、参考图/音频/视频；默认 `agnes-video-2.5-flash`（免费），可选 MiniMax H3 系列 |
 | `sgen_status` | 查询/续等/下载视频任务，不重新提交 |
-| `sgen_models` | 查看全部免费模型与限制（文本，60 秒缓存） |
+| `sgen_models` | 查看全部内置模型与限制（含免费与 MiniMax H3 收费模型；文本，60 秒缓存） |
 | `sgen_config` | `list` 查看配置（Key 打码）；`test` 逐把测试连通性 |
 
-参数名和 SGeN 命令行一一对应：`model`、`size`、`ratio`、`images`、`first_frame`、
-`last_frame`、`ref_images`、`ref_audios`、`seconds`、`no_wait`、`timeout`、`out`、`force`。相对路径按当前会话的工作目录解析。
+参数名和 SGeN 命令行一一对应：`model`、`provider`、`size`、`ratio`、`images`、`first_frame`、
+`last_frame`、`ref_images`、`ref_audios`、`ref_videos`、`generate_audio`、`seconds`、`no_wait`、`timeout`、`out`、`force`。相对路径按当前会话的工作目录解析。
 未传 `model` 时使用侧栏配置的默认模型；显式传入的 `model` 始终优先。
 
 工具返回结构化 JSON；生图成功且 profile 挂载了 `attachments` 服务时，工具结果还会带一张
@@ -139,9 +140,9 @@ plugin_manager install_bundle /Users/qjy0128/Coding/sgen/dsh-plugin
 
 ## 安全边界
 
-- 生成请求由 `sgen` CLI 发往商汤/Agnes；插件本身不直接访问这两家 API。
+- 生成请求由 `sgen` CLI 发往商汤 / Agnes / MiniMax；插件本身不直接访问这些 API。
 - 试验场参考图只交给本机插件，临时副本在生成结束后删除；CLI 自动转 Base64。
-- 内置模型全部当前免费；已退役的 `agnes-video-v2.0` 和收费的 `agnes-video-2.5` 会被 CLI 在本地拦截。
+- 内置默认模型免费（商汤 / Agnes）；MiniMax 仅支持 H3 系列（可在配置页勾选设为默认，调用前会提醒计费）；已退役模型与不支持的历史模型会被 CLI 在本地拦截。
 - 作品索引只记录绝对路径、模型、提示词摘要和参数，不复制文件、不记录 Key。
 - 配置保存与试验场生成仅接受本机同源 JSON 请求；Key 只用于当次写入，不会出现在响应里。
 - `/sgen/file` 只返回或删除索引里登记过的文件，不能访问其他本地路径。

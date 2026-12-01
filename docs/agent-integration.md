@@ -30,7 +30,7 @@
 ### Codex（OpenAI）
 项目 `AGENTS.md` 逐层生效；全局 `~/.codex/AGENTS.md`（已追加 sgen 说明块）；技能读 `$HOME/.agents/skills`（已装）。
 **注意沙箱**：`workspace-write` 档默认**禁网**，sgen 调不通 API。放行域名（写入 `~/.codex/config.toml` 的 `sandbox_workspace_config`，或对该命令临时用更高权限档）：
-`token.sensenova.cn`、`apihub.agnes-ai.com`、`api.agnes-ai.cn`，以及生成结果的**下载域名**（商汤/Agnes 返回的临时 CDN 地址，按实际报错里的域名放行）。
+`token.sensenova.cn`、`apihub.agnes-ai.com`、`api.agnes-ai.cn`、`api.minimax.cn`、`api.minimax.io`，以及生成结果的**下载域名**（商汤/Agnes/MiniMax 返回的临时 CDN 地址，按实际报错里的域名放行）。
 
 ### Claude Code（Anthropic）
 **不读 AGENTS.md**（截至 2026-08 官方仍未支持），读 `CLAUDE.md`：全局 `~/.claude/CLAUDE.md`（已追加说明块）；技能只用 `~/.claude/skills/`（已软链，**不认** `~/.agents/skills/`）。若启用 `/sandbox`（Seatbelt），同样需要放行上述域名。
@@ -98,4 +98,4 @@ SKILL.md 与各目录放置方式已逐家对照官方文档核验（含源码�
 | Antigravity | 终端沙箱开关 | 放行域名 |
 | 其余 | 审批门控（弹窗放行即可） | 首次使用时批准 |
 
-需放行的域名：`token.sensenova.cn`、`apihub.agnes-ai.com`、`api.agnes-ai.cn` ＋ 生成结果的临时下载域名（以实际报错为准）。
+需放行的域名：`token.sensenova.cn`、`apihub.agnes-ai.com`、`api.agnes-ai.cn`、`api.minimax.cn`、`api.minimax.io` ＋ 生成结果的临时下载域名（以实际报错为准）。

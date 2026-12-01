@@ -29,7 +29,7 @@ export function writeProviderCursor(providerId, cursor) {
   updateState((state) => ({ ...state, [providerId]: { ...(state[providerId] ?? {}), cursor } }))
 }
 
-export function rememberVideoTask(videoId, model, keyFingerprint) {
+export function rememberVideoTask(videoId, model, keyFingerprint, providerId) {
   updateState((state) => {
     const tasks = Array.isArray(state.tasks) ? state.tasks : []
     const existing = tasks.find((x) => x?.video_id === videoId) ?? {}
@@ -37,6 +37,7 @@ export function rememberVideoTask(videoId, model, keyFingerprint) {
       ...existing,
       video_id: videoId,
       model,
+      ...(providerId ? { provider: providerId } : {}),
       ...(keyFingerprint ? { key_fingerprint: keyFingerprint } : {}),
       created_at: existing.created_at ?? Date.now(),
     }

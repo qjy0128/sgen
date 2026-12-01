@@ -285,6 +285,10 @@ export function registerTools(ctx, config, runtime) {
             type: 'string',
             description: '模型 ID；默认 sensenova-u1.5-lite。用 sgen_models 查看全部模型与限制。',
           },
+          provider: {
+            type: 'string',
+            description: '显式指定通道（MiniMax 可选 minimaxcn 国内版 / minimax 国际版；不传按 minimax_order 优先级）。',
+          },
           size: {
             type: 'string',
             description: '尺寸档位（如 1K/2K/4K）或精确像素（如 1024x1024）；按模型限制校验。',
@@ -353,6 +357,7 @@ export function registerTools(ctx, config, runtime) {
 
         const argv = ['image']
         if (args.model) argv.push('--model', String(args.model))
+        if (args.provider) argv.push('--provider', String(args.provider))
         if (args.size) argv.push('--size', String(args.size))
         if (args.ratio) argv.push('--ratio', String(args.ratio))
         for (const image of images) argv.push('--image', resolveInputPath(image, cwd))
@@ -403,7 +408,7 @@ export function registerTools(ctx, config, runtime) {
       name: 'sgen_video',
       description:
         '用 SGeN 生成视频，默认 agnes-video-2.5-flash（限时免费、720P、4–12 秒）并自动等待出片下载。' +
-        '支持文生视频、首帧/首尾帧和参考图/音频；内置模型全部当前免费。',
+        '支持文生视频、首帧/首尾帧和参考图/音频/视频（MiniMax 仅支持 H3 系列，收费或走 M Plan）。',
       parameters: params(
         {
           prompt: { type: 'string', description: '视频提示词。' },
@@ -411,13 +416,17 @@ export function registerTools(ctx, config, runtime) {
             type: 'string',
             description: '模型 ID；默认 agnes-video-2.5-flash。用 sgen_models 查看全部模型与限制。',
           },
+          provider: {
+            type: 'string',
+            description: '显式指定通道（MiniMax 可选 minimaxcn 国内版 / minimax 国际版；不传按 minimax_order 优先级）。',
+          },
           seconds: {
             type: 'number',
-            description: '时长 4–12 秒；不传用模型默认值。',
+            description: '时长（秒）；Agnes 4–12、MiniMax H3 4–15（H3-Max 5–15），不传用默认值。',
           },
           size: {
             type: 'string',
-            description: '分辨率档位，仅 720P。',
+            description: '分辨率档位（默认模型仅 720P；MiniMax H3 支持 480P/768P/2K）。',
           },
           ratio: {
             type: 'string',
@@ -434,12 +443,21 @@ export function registerTools(ctx, config, runtime) {
           ref_images: {
             type: 'array',
             items: { type: 'string' },
-            description: '参考图本地路径，最多 5 张；与首尾帧互斥。',
+            description: '参考图本地路径（Agnes ≤5 张、MiniMax H3 ≤9 张）；与首尾帧互斥。',
           },
           ref_audios: {
             type: 'array',
             items: { type: 'string' },
-            description: '参考音频本地路径（mp3/wav/m4a/aac/ogg/flac）；与首尾帧互斥。',
+            description: '参考音频本地路径（≤3 个，mp3/wav/m4a/aac/ogg/flac）；与首尾帧互斥。',
+          },
+          ref_videos: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '参考视频本地路径（仅 MiniMax H3 支持，≤3 个，mp4/mov）；与首尾帧互斥。',
+          },
+          generate_audio: {
+            type: 'boolean',
+            description: '是否生成音频（仅 MiniMax H3 支持，默认 true）。',
           },
           no_wait: {
             type: 'boolean',
@@ -512,6 +530,7 @@ export function registerTools(ctx, config, runtime) {
 
         const argv = ['video']
         if (args.model) argv.push('--model', String(args.model))
+        if (args.provider) argv.push('--provider', String(args.provider))
         if (args.seconds !== undefined) argv.push('--seconds', String(args.seconds))
         if (args.size) argv.push('--size', String(args.size))
         if (args.ratio) argv.push('--ratio', String(args.ratio))
@@ -522,6 +541,12 @@ export function registerTools(ctx, config, runtime) {
         }
         for (const item of asStringArray(args.ref_audios, 'ref_audios')) {
           argv.push('--ref-audio', resolveInputPath(item, cwd))
+        }
+        for (const item of asStringArray(args.ref_videos, 'ref_videos')) {
+          argv.push('--ref-video', resolveInputPath(item, cwd))
+        }
+        if (typeof args.generate_audio === 'boolean') {
+          argv.push('--generate-audio', args.generate_audio ? 'true' : 'false')
         }
         if (noWait) argv.push('--no-wait')
         if (timeoutSec !== undefined) argv.push('--timeout', String(timeoutSec))
@@ -583,6 +608,10 @@ export function registerTools(ctx, config, runtime) {
           model: {
             type: 'string',
             description: '任务使用的模型；本机状态文件通常已记住，状态丢失时才需要填写。',
+          },
+          provider: {
+            type: 'string',
+            description: '任务使用的通道（MiniMax 的 minimaxcn/minimax）；本机状态文件通常已记住。',
           },
           wait: { type: 'boolean', description: '任务未完成时继续等待直至出片并下载。' },
           timeout: { type: 'number', description: '等待上限（秒），默认 600。' },
@@ -646,6 +675,7 @@ export function registerTools(ctx, config, runtime) {
 
         const argv = ['status']
         if (args.model) argv.push('--model', String(args.model))
+        if (args.provider) argv.push('--provider', String(args.provider))
         if (wait) argv.push('--wait')
         if (timeoutSec !== undefined) argv.push('--timeout', String(timeoutSec))
         if (args.out) argv.push('--out', resolveOut(args.out))

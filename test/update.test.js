@@ -10,7 +10,7 @@ const LOCAL_VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', impo
 
 function tmpHome() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sgen-home-'))
-  return { dir, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
+  return { dir, cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) }
 }
 
 function stateFile(home) {
@@ -24,6 +24,17 @@ async function waitFor(fn, ms = 5000) {
     await new Promise((r) => setTimeout(r, 50))
   }
   return false
+}
+
+// 后台子进程先写 updateCheckStartedAt 占位，请求完成后才写 checkedAt；需等到 checkedAt 落盘
+function waitChecked(home) {
+  return waitFor(() => {
+    try {
+      return JSON.parse(fs.readFileSync(stateFile(home), 'utf8')).checkedAt > 0
+    } catch {
+      return false
+    }
+  })
 }
 
 // 假 raw.githubusercontent.com：返回指定版本号的 package.json；hits() 给出累计请求数
@@ -48,7 +59,7 @@ test('远端版本更高：当次命令零延迟，状态落盘后下次命令 s
     assert.equal(r1.code, 0)
     assert.equal(r1.stderr, '', '当次命令不等待检查结果')
 
-    const ok = await waitFor(() => fs.existsSync(stateFile(home.dir)))
+    const ok = await waitChecked(home.dir)
     assert.ok(ok, '后台检查应写入 state.json')
 
     const r2 = await run(['models'], { env, updateCheck: true })
@@ -67,7 +78,7 @@ test('远端版本与本地相等或更低：无提示', async (t) => {
     const env = { HOME: home.dir, SGEN_UPDATE_CHECK_URL: reg.url }
 
     await run(['models'], { env, updateCheck: true })
-    await waitFor(() => fs.existsSync(stateFile(home.dir)))
+    await waitChecked(home.dir)
 
     const r = await run(['models'], { env, updateCheck: true })
     assert.equal(r.code, 0)
@@ -119,7 +130,7 @@ test('检查接口 500：命令正常成功、无提示、状态只记 checkedAt
     const r = await run(['models'], { env: { HOME: home.dir, SGEN_UPDATE_CHECK_URL: url }, updateCheck: true })
     assert.equal(r.code, 0)
     assert.equal(r.stderr, '')
-    await waitFor(() => fs.existsSync(stateFile(home.dir)))
+    await waitChecked(home.dir)
     const state = JSON.parse(fs.readFileSync(stateFile(home.dir), 'utf8'))
     assert.ok(state.checkedAt > 0, '失败也应记 checkedAt（当天不再重试）')
     assert.equal(state.remoteVersion, undefined, '失败不应写入 remoteVersion')
@@ -166,7 +177,7 @@ test('24 小时内不重复发检查请求', async (t) => {
     const env = { HOME: home.dir, SGEN_UPDATE_CHECK_URL: reg.url }
 
     await run(['models'], { env, updateCheck: true })
-    await waitFor(() => fs.existsSync(stateFile(home.dir)))
+    await waitChecked(home.dir)
     assert.equal(reg.hits(), 1)
 
     await run(['models'], { env, updateCheck: true })

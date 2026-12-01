@@ -141,15 +141,23 @@ function stateFixture() {
     providers: {
       sensenova: { keys: 1, base_url: 'https://sensenova.example.com/v1' },
       agnes: { keys: 1, base_url: 'https://agnes.example.com/v1', region: 'international' },
+      minimaxcn: { keys: 1, base_url: 'https://minimax-cn.example.com' },
+      minimax: { keys: 1, base_url: 'https://minimax-io.example.com' },
     },
+    minimax_order: ['minimaxcn', 'minimax'],
     default_models: { image: 'sn-image-default', video: 'agnes-video-default' },
     models: [
-      { id: 'sn-image-default', provider: 'sensenova', type: 'image', defaultSize: 'auto', sizeTiers: ['auto', '1K', '2K', '4K'] },
-      { id: 'sn-image-alt', provider: 'sensenova', type: 'image' },
-      { id: 'agnes-image-default', provider: 'agnes', type: 'image', sizeTiers: ['1K', '2K', '3K', '4K'] },
-      { id: 'agnes-image-alt', provider: 'agnes', type: 'image' },
-      { id: 'agnes-video-default', provider: 'agnes', type: 'video' },
-      { id: 'agnes-video-alt', provider: 'agnes', type: 'video' },
+      { id: 'sn-image-default', provider: 'sensenova', type: 'image', free: true, defaultSize: 'auto', sizeTiers: ['auto', '1K', '2K', '4K'] },
+      { id: 'sn-image-alt', provider: 'sensenova', type: 'image', free: true },
+      { id: 'agnes-image-default', provider: 'agnes', type: 'image', free: true, sizeTiers: ['1K', '2K', '3K', '4K'] },
+      { id: 'agnes-image-alt', provider: 'agnes', type: 'image', free: true },
+      { id: 'agnes-video-default', provider: 'agnes', type: 'video', free: true },
+      { id: 'agnes-video-alt', provider: 'agnes', type: 'video', free: true },
+      { id: 'MiniMax-H3-Image', provider: 'minimax', type: 'image', free: false, defaultSize: '4K', sizeTiers: ['1K', '2K', '4K'] },
+      { id: 'MiniMax-H3', provider: 'minimax', type: 'video', free: false, sizeTiers: ['768P', '2K'] },
+      // 非 H3 模型即使出现在数据中也应被界面过滤掉
+      { id: 'image-01', provider: 'minimax', type: 'image', free: false },
+      { id: 'MiniMax-Hailuo-2.3', provider: 'minimax', type: 'video', free: false },
     ],
     items: [],
   }
@@ -192,36 +200,51 @@ test('试验场包含提示词、模型、参数、参考图和生成按钮', ()
   assert.equal(findAll(form, (node) => node.type === 'input' && node.props.type === 'password').length, 0)
 })
 
-test('两家服务商各自独立配置 Key，不再有 Base URL 或供应商选中按钮', () => {
+test('三张服务商卡片配置 Key：MiniMax 单卡内同时提供国内版与国际版双 Key 输入及优先级选择', () => {
   const tree = render(stateFixture())
   const snSection = findAll(tree, (node) => node.props?.['aria-label'] === '商汤 SenseNova 配置')[0]
   const agnesSection = findAll(tree, (node) => node.props?.['aria-label'] === 'Agnes 配置')[0]
+  const mmSection = findAll(tree, (node) => node.props?.['aria-label'] === 'MiniMax 配置')[0]
   assert.ok(snSection)
   assert.ok(agnesSection)
+  assert.ok(mmSection)
+  // 不应拆成两张 MiniMax 卡片
+  assert.equal(findAll(tree, (node) => node.props?.['aria-label'] === 'MiniMax 国内版 配置').length, 0)
+  assert.equal(findAll(tree, (node) => node.props?.['aria-label'] === 'MiniMax 国际版 配置').length, 0)
   for (const section of [snSection, agnesSection]) {
     assert.match(textOf(section), /API Key（已配置 1 把）/)
     assert.equal(findAll(section, (node) => node.type === 'input' && node.props.type === 'password').length, 1)
   }
+  const mmKeys = findAll(mmSection, (node) => node.type === 'input' && node.props.type === 'password')
+  assert.deepEqual(mmKeys.map((node) => node.props.name), ['minimaxcn-api-key', 'minimax-api-key'])
+  const orderSelect = findAll(mmSection, (node) => node.type === 'select' && node.props.name === 'minimax-order')[0]
+  assert.ok(orderSelect)
+  assert.equal(orderSelect.props.value, 'minimaxcn,minimax')
   const keys = findAll(tree, (node) => node.type === 'input' && node.props.type === 'password')
-  assert.deepEqual(keys.map((node) => node.props.name), ['sensenova-api-key', 'agnes-api-key'])
+  assert.deepEqual(keys.map((node) => node.props.name), ['sensenova-api-key', 'agnes-api-key', 'minimaxcn-api-key', 'minimax-api-key'])
   assert.equal(findAll(tree, (node) => node.type === 'input' && node.props.type === 'url').length, 0)
   assert.doesNotMatch(textOf(tree), /Base URL/)
   assert.equal(findAll(tree, (node) => node.props?.['aria-label'] === '当前编辑的服务商（单选）').length, 0)
 })
 
-test('模型按供应商分区列出，图片和视频分别单选', () => {
+test('模型按供应商分区列出，MiniMax 卡片内仅展示可勾选的 H3 系列模型', () => {
   const tree = render(stateFixture())
   const snSection = findAll(tree, (node) => node.props?.['aria-label'] === '商汤 SenseNova 配置')[0]
   const agnesSection = findAll(tree, (node) => node.props?.['aria-label'] === 'Agnes 配置')[0]
+  const mmSection = findAll(tree, (node) => node.props?.['aria-label'] === 'MiniMax 配置')[0]
   assert.ok(snSection)
   assert.ok(agnesSection)
+  assert.ok(mmSection)
   assert.equal(findAll(snSection, (node) => node.type === 'input' && node.props.type === 'radio').length, 2)
   assert.equal(findAll(agnesSection, (node) => node.type === 'input' && node.props.type === 'radio').length, 4)
+  const mmRadios = findAll(mmSection, (node) => node.type === 'input' && node.props.type === 'radio')
+  assert.deepEqual(mmRadios.map((node) => node.props.value), ['MiniMax-H3-Image', 'MiniMax-H3'])
+  assert.doesNotMatch(textOf(mmSection), /image-01|Hailuo/)
 
   const images = findAll(tree, (node) => node.type === 'input' && node.props.name === 'default-image-model')
   const videos = findAll(tree, (node) => node.type === 'input' && node.props.name === 'default-video-model')
-  assert.equal(images.length, 4)
-  assert.equal(videos.length, 2)
+  assert.equal(images.length, 5)
+  assert.equal(videos.length, 3)
   assert.deepEqual(images.filter((node) => node.props.checked).map((node) => node.props.value), ['sn-image-default'])
   assert.deepEqual(videos.filter((node) => node.props.checked).map((node) => node.props.value), ['agnes-video-default'])
 })

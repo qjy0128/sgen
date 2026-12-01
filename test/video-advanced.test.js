@@ -139,18 +139,21 @@ test('2.5-flash 参考图超过 5 张：本地拦截（零创建）', async (t) 
   }
 })
 
-test('已移除的参考视频与帧控制参数：本地拦截（零创建）', async (t) => {
+test('已移除的帧控制参数与 Agnes 不支持的参考视频参数：本地拦截（零创建）', async (t) => {
   const home = tmpDir('sgen-home-')
   const { cwd } = mediaSetup(t, home)
   try {
     const fake = await fakeAgnesVideo(t)
     agnesConfig(home, `${fake.url}/v1`)
 
-    for (const option of ['--ref-video', '--video-start', '--num-frames', '--frame-rate']) {
+    for (const option of ['--video-start', '--num-frames', '--frame-rate']) {
       const r = await run(['video', '一只猫', option, '1'], { env: { HOME: home.dir }, cwd: cwd.dir })
       assert.equal(r.code, 2)
       assert.match(r.stderr, new RegExp(`未知参数 ${option}`))
     }
+    const refVid = await run(['video', '一只猫', '--ref-video', 'a.mp4'], { env: { HOME: home.dir }, cwd: cwd.dir })
+    assert.equal(refVid.code, 2)
+    assert.match(refVid.stderr, /不支持 --ref-video/)
     assert.equal(fake.creations.length, 0)
   } finally {
     home.cleanup()

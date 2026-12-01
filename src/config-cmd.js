@@ -6,13 +6,17 @@ import {
   readRawConfig,
   saveRawConfig,
   loadConfig,
+  PROVIDER_ENV_KEYS,
   AGNES_CHINA_HINT,
+  parseMinimaxOrder,
 } from './config.js'
-import { DEFAULT_IMAGE_MODEL, DEFAULT_VIDEO_MODEL, findModel, PROVIDERS } from './catalog.js'
+import { DEFAULT_IMAGE_MODEL, DEFAULT_VIDEO_MODEL, findModel, unsupportedModelReason, PROVIDERS } from './catalog.js'
 import { maskKey } from './keys.js'
 import { usageErr } from './errors.js'
 import { httpTimeoutMs } from './api.js'
 import { parseArgs } from './args.js'
+
+const PROVIDER_IDS = Object.keys(PROVIDERS)
 
 function splitKeys(input) {
   return input
@@ -59,29 +63,39 @@ async function askAll(questions) {
   })
 }
 
+const isYes = (input) => ['y', 'yes', '是'].includes(input.toLowerCase())
+
 async function configInit() {
-  const [snInput, agnesInput, inChinaInput] = await askAll([
+  const raw = readRawConfig()
+  const [snInput, agnesInput, inChinaInput, mmCnInput, mmIoInput, mmOrderInput] = await askAll([
     '商汤 API Key（多把用英文逗号分隔，回车保留已有配置）：',
     'Agnes API Key（多把用英文逗号分隔，回车保留已有配置）：',
-    '是否在中国境内？（只跟接入的 API 域名相关，功能完全一致）[Y/N，回车默认 N]：',
+    '是否在中国境内？（Agnes 区域，只跟接入的 API 域名相关，功能完全一致）[Y/N，回车默认 N]：',
+    'MiniMax 国内版 API Key（minimaxcn，api.minimax.cn，回车跳过或保留已有配置）：',
+    'MiniMax 国际版 API Key（minimax，api.minimax.io，回车跳过或保留已有配置）：',
+    'MiniMax 使用优先级（minimaxcn,minimax / minimax,minimaxcn / minimaxcn / minimax，回车保留/默认国内优先）：',
   ])
-  // Y/yes/是 → 中国版域名；其余（含回车、N、无效输入）→ 国际版
-  const region = ['y', 'yes', '是'].includes(inChinaInput.toLowerCase()) ? 'china' : 'international'
+  const region = isYes(inChinaInput) ? 'china' : 'international'
 
-  const raw = readRawConfig()
-  const providers = raw.providers ?? {}
-  const oldSensenova = providers.sensenova ?? {}
-  const oldAgnes = providers.agnes ?? {}
-  providers.sensenova = {
-    ...oldSensenova,
-    api_keys: snInput ? splitKeys(snInput) : (oldSensenova.api_keys ?? []),
+  const providers = { ...(raw.providers ?? {}) }
+  const mergeKeys = (pid, val, extra = {}) => {
+    const old = providers[pid] ?? {}
+    providers[pid] = {
+      ...old,
+      api_keys: val ? splitKeys(val) : (old.api_keys ?? []),
+      ...extra,
+    }
   }
-  providers.agnes = {
-    ...oldAgnes,
-    api_keys: agnesInput ? splitKeys(agnesInput) : (oldAgnes.api_keys ?? []),
-    region,
+  mergeKeys('sensenova', snInput)
+  mergeKeys('agnes', agnesInput, { region })
+  mergeKeys('minimaxcn', mmCnInput)
+  mergeKeys('minimax', mmIoInput)
+
+  const next = { ...raw, providers }
+  if (mmOrderInput) {
+    next.minimax_order = parseMinimaxOrder(mmOrderInput)
   }
-  saveRawConfig({ ...raw, providers })
+  saveRawConfig(next)
 
   console.log(`已写入 ${configPath()}`)
   if (region === 'china') console.error(AGNES_CHINA_HINT)
@@ -106,6 +120,8 @@ function parseBaseUrl(value) {
 function parseDefaultModel(value, kind) {
   const id = value.trim()
   if (!id) return ''
+  const unsupported = unsupportedModelReason(id)
+  if (unsupported) throw usageErr(unsupported)
   const model = findModel(id)
   if (model && model.type !== kind) {
     throw usageErr(`${id} 是${model.type === 'image' ? '图片' : '视频'}模型，不能设为默认${kind === 'image' ? '图片' : '视频'}模型`)
@@ -135,6 +151,21 @@ const SETTABLE = {
     desc: '接入域名：international=国际版（默认）/ china=中国版\n                         只影响请求走哪个域名，功能完全一致，Key 目前通用',
     example: 'sgen config set agnes.region china',
   },
+  'minimaxcn.api_keys': {
+    parse: (v) => splitKeys(v),
+    desc: 'MiniMax 国内版 Key 列表（api.minimax.cn，按量 Key 或 M Plan 订阅 Key）',
+    example: 'sgen config set minimaxcn.api_keys sk-cp-cn1,sk-api-cn2',
+  },
+  'minimax.api_keys': {
+    parse: (v) => splitKeys(v),
+    desc: 'MiniMax 国际版 Key 列表（api.minimax.io，按量 Key 或 M Plan 订阅 Key）',
+    example: 'sgen config set minimax.api_keys sk-cp-io1,sk-api-io2',
+  },
+  minimax_order: {
+    parse: parseMinimaxOrder,
+    desc: 'MiniMax 地区优先级/限定：minimaxcn,minimax（默认，国内优先）/ minimax,minimaxcn（国际优先）\n                         也可填单个值 minimaxcn（仅国内）或 minimax（仅国际）；空值恢复默认',
+    example: 'sgen config set minimax_order minimaxcn,minimax',
+  },
   'sensenova.base_url': {
     parse: parseBaseUrl,
     desc: '进阶：覆写商汤接口地址；空值恢复默认',
@@ -145,14 +176,24 @@ const SETTABLE = {
     desc: '进阶：覆写 Agnes 接口地址；空值恢复默认',
     example: 'sgen config set agnes.base_url https://apihub.agnes-ai.com/v1',
   },
+  'minimaxcn.base_url': {
+    parse: parseBaseUrl,
+    desc: '进阶：覆写 MiniMax 国内版接口地址；空值恢复默认',
+    example: 'sgen config set minimaxcn.base_url https://api.minimax.cn',
+  },
+  'minimax.base_url': {
+    parse: parseBaseUrl,
+    desc: '进阶：覆写 MiniMax 国际版接口地址；空值恢复默认',
+    example: 'sgen config set minimax.base_url https://api.minimax.io',
+  },
   default_image_model: {
     parse: (v) => parseDefaultModel(v, 'image'),
-    desc: '默认图片模型 ID；空值恢复内置默认',
+    desc: '默认图片模型 ID；空值恢复内置默认（商汤免费模型）',
     example: 'sgen config set default_image_model sensenova-u1.5-lite',
   },
   default_video_model: {
     parse: (v) => parseDefaultModel(v, 'video'),
-    desc: '默认视频模型 ID；空值恢复内置默认',
+    desc: '默认视频模型 ID；空值恢复内置默认（Agnes 免费模型）',
     example: 'sgen config set default_video_model agnes-video-2.5-flash',
   },
   update_check: {
@@ -182,7 +223,10 @@ async function configSet(args) {
     const keyPath = args[index]
     const item = SETTABLE[keyPath]
     if (!item) {
-      throw usageErr(`不可设置的路径：${keyPath}\n${renderSettable()}`)
+      const hint = keyPath === 'minimax.region'
+        ? '\n提示：MiniMax 不再使用 region 切换，请分别配置 minimaxcn.api_keys（国内版）和 minimax.api_keys（国际版），并用 minimax_order 设置优先级。'
+        : ''
+      throw usageErr(`不可设置的路径：${keyPath}${hint}\n${renderSettable()}`)
     }
     updates.push({ keyPath, parsed: item.parse(args[index + 1]) })
   }
@@ -190,8 +234,8 @@ async function configSet(args) {
   let next = readRawConfig()
   for (const { keyPath, parsed } of updates) {
     const [providerId, field] = keyPath.split('.')
-    next = { ...next }
     if (field === undefined) {
+      next = { ...next }
       if (parsed === '') delete next[keyPath]
       else next[keyPath] = parsed
     } else {
@@ -200,7 +244,7 @@ async function configSet(args) {
       if (parsed === '') delete provider[field]
       else provider[field] = parsed
       providers[providerId] = provider
-      next.providers = providers
+      next = { ...next, providers }
     }
   }
   saveRawConfig(next)
@@ -208,8 +252,19 @@ async function configSet(args) {
   for (const { keyPath, parsed } of updates) {
     console.log(`已设置 ${keyPath}${parsed === '' ? '（已恢复默认）' : ''}`)
     if (keyPath === 'agnes.region' && parsed === 'china') console.error(AGNES_CHINA_HINT)
+    if ((keyPath === 'default_image_model' || keyPath === 'default_video_model') && parsed) {
+      const model = findModel(parsed)
+      if (model && !model.free) {
+        console.error(`⚠ ${parsed} 是收费模型（${model.pricing}），设为默认后未传 --model 也会触发计费（或扣减 M Plan 额度）。`)
+      }
+    }
   }
   return 0
+}
+
+function formatMinimaxOrder(order) {
+  if (order.length === 1) return `仅使用 ${order[0]}（${PROVIDERS[order[0]].label}）`
+  return order.map((id) => `${id}（${PROVIDERS[id].label}）`).join(' → ')
 }
 
 function configList(argv) {
@@ -222,18 +277,18 @@ function configList(argv) {
     ok: true,
     config_path: file,
     config_exists: fs.existsSync(file),
-    providers: {
-      sensenova: { keys: cfg.sensenova.api_keys.length, base_url: cfg.sensenova.base_url },
-      agnes: {
-        keys: cfg.agnes.api_keys.length,
-        region: cfg.agnes.region,
-        base_url: cfg.agnes.base_url,
-      },
-    },
-    env: {
-      SENSENOVA_API_KEY: Boolean(process.env.SENSENOVA_API_KEY?.trim()),
-      AGNES_API_KEY: Boolean(process.env.AGNES_API_KEY?.trim()),
-    },
+    providers: Object.fromEntries(
+      PROVIDER_IDS.map((pid) => {
+        const c = cfg[pid]
+        const entry = { keys: c.api_keys.length, base_url: c.base_url }
+        if (c.region) entry.region = c.region
+        return [pid, entry]
+      }),
+    ),
+    minimax_order: cfg.minimax_order,
+    env: Object.fromEntries(
+      PROVIDER_IDS.map((pid) => [PROVIDER_ENV_KEYS[pid], Boolean(process.env[PROVIDER_ENV_KEYS[pid]]?.trim())]),
+    ),
     default_models: {
       image: configuredDefaultModel('image') ?? DEFAULT_IMAGE_MODEL,
       video: configuredDefaultModel('video') ?? DEFAULT_VIDEO_MODEL,
@@ -246,24 +301,33 @@ function configList(argv) {
   }
 
   const lines = [`配置文件：${file}`]
-  for (const pid of ['sensenova', 'agnes']) {
+  for (const pid of PROVIDER_IDS) {
     const c = cfg[pid]
     const label = PROVIDERS[pid].label
     const masked = c.api_keys.map(maskKey)
     const keysPart = masked.length ? `${masked.length} 把 Key（${masked.join('、')}）` : '未配置 Key'
-    const regionPart = pid === 'agnes' ? `  区域：${c.region}` : ''
-    lines.push(`${label}：${keysPart}${regionPart}  接口：${c.base_url}`)
+    const regionPart = c.region ? `  区域：${c.region}` : ''
+    lines.push(`${label}（${pid}）：${keysPart}${regionPart}  接口：${c.base_url}`)
   }
+  lines.push(`MiniMax 优先级：${formatMinimaxOrder(cfg.minimax_order)}`)
   lines.push(`默认图片模型：${summary.default_models.image}；默认视频模型：${summary.default_models.video}`)
-  lines.push(
-    `环境变量兜底：SENSENOVA_API_KEY ${process.env.SENSENOVA_API_KEY ? '已设置' : '未设置'}；AGNES_API_KEY ${process.env.AGNES_API_KEY ? '已设置' : '未设置'}`,
-  )
+  const envParts = PROVIDER_IDS.map((pid) => {
+    const name = PROVIDER_ENV_KEYS[pid]
+    return `${name} ${process.env[name]?.trim() ? '已设置' : '未设置'}`
+  })
+  lines.push(`环境变量兜底：${envParts.join('；')}`)
   lines.push(`更新检查：${summary.update_check ? '开启（每天一次，仅提示）' : '关闭（update_check=false）'}`)
   console.log(lines.join('\n'))
   return 0
 }
 
-// 连通性检查：逐把 Key 探测 <base_url>/models（只看通不通与鉴权，不产生生成费用）
+// 各家鉴权探测端点：商汤/Agnes 走 OpenAI 风格 /models；MiniMax 国内/国际版走官方文档只读列表接口
+const PROBE_PATH = {
+  minimaxcn: '/v2/query/video_generation?page_num=1&page_size=1',
+  minimax: '/v2/query/video_generation?page_num=1&page_size=1',
+}
+
+// 连通性检查：逐把 Key 探测只读端点（只看通不通与鉴权，不产生生成费用）
 async function configTest(argv) {
   const args = parseArgs(argv, { booleans: ['json'] })
   if (args.positionals.length) throw usageErr(`config test 不接受位置参数：${args.positionals.join(' ')}`)
@@ -271,7 +335,7 @@ async function configTest(argv) {
   const results = []
   let failed = false
   let checked = 0
-  for (const pid of ['sensenova', 'agnes']) {
+  for (const pid of PROVIDER_IDS) {
     const c = cfg[pid]
     const label = PROVIDERS[pid].label
     if (!c.api_keys.length) {
@@ -283,9 +347,10 @@ async function configTest(argv) {
     for (const key of c.api_keys) {
       checked++
       const maskedKey = maskKey(key)
+      const probeUrl = `${c.base_url}${PROBE_PATH[pid] ?? '/models'}`
       let status
       try {
-        const res = await fetch(`${c.base_url}/models`, {
+        const res = await fetch(probeUrl, {
           headers: { authorization: `Bearer ${key}` },
           signal: AbortSignal.timeout(httpTimeoutMs()),
         })

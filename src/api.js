@@ -50,6 +50,9 @@ export async function postJson(url, { apiKey, body, label }) {
     let msg = `${label}请求失败（HTTP ${res.status}）${detail ? '：' + detail : ''}`
     if (res.status === 401 || res.status === 403) {
       msg += '\n请检查 Key 是否正确，或运行 sgen config init 重新配置。'
+    } else if (res.status === 402) {
+      // 目前只有 MiniMax 会返回 402：余额/积分不足，或套餐不含该模型——换 Key 无意义
+      msg += '\n这是收费接口：请到平台充值，或确认当前 Key 所属套餐包含该模型（MiniMax M Plan 仅 Explore/Build 含视频，Go 档不含）。'
     }
     throw Object.assign(new Error(msg), { kind: 'api', status: res.status })
   }
