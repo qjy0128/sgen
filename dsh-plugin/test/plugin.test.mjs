@@ -209,8 +209,16 @@ test('注册工具、技能和面板路由', (t) => {
   assert.equal(ctx.skills[0].source, 'dsh-sgen')
   assert.match(ctx.skills[0].content, /DSH 插件版/)
   assert.match(ctx.skills[0].content, /原始技能正文/)
+  const imageProperties = ctx.toolMap.get('sgen_image').parameters.properties
+  assert.equal(imageProperties.style, undefined)
+  assert.equal(imageProperties.seed, undefined)
+  assert.ok(imageProperties.provider)
   const videoProperties = ctx.toolMap.get('sgen_video').parameters.properties
-  for (const removed of ['ref_videos', 'video_start', 'num_frames', 'frame_rate']) {
+  assert.ok(videoProperties.ref_videos)
+  assert.ok(videoProperties.generate_audio)
+  assert.ok(videoProperties.provider)
+  assert.ok(ctx.toolMap.get('sgen_status').parameters.properties.provider)
+  for (const removed of ['video_start', 'num_frames', 'frame_rate']) {
     assert.equal(videoProperties[removed], undefined, `视频工具不应再暴露 ${removed}`)
   }
   assert.ok(ctx.routes.has('/sgen/state'))
@@ -318,12 +326,15 @@ test('sgen_models 有缓存，sgen_config 能列出配置并测试连通性', as
   assert.deepEqual(argv, ['config', 'test', '--json'])
 })
 
-test('两家服务商的独立 Key 可以一次保存', async (t) => {
+test('四套服务商通道的独立 Key 与 MiniMax 优先级可以一次保存', async (t) => {
   const { ctx, temp, argsFile } = setup(t)
   const snKey = 'sk-independent-sensenova'
   const agnesKey = 'ak-independent-agnes'
+  const mmCnKey = 'sk-cp-independent-minimaxcn'
+  const mmIoKey = 'sk-cp-independent-minimax'
   const request = Readable.from([JSON.stringify({
-    api_keys: { sensenova: snKey, agnes: agnesKey },
+    api_keys: { sensenova: snKey, agnes: agnesKey, minimaxcn: mmCnKey, minimax: mmIoKey },
+    minimax_order: 'minimax,minimaxcn',
   })])
   request.method = 'POST'
   request.url = '/sgen/config'
@@ -335,9 +346,14 @@ test('两家服务商的独立 Key 可以一次保存', async (t) => {
   assert.equal(response.statusCode, 200)
   assert.ok(!response.body.toString('utf8').includes(snKey))
   assert.ok(!response.body.toString('utf8').includes(agnesKey))
+  assert.ok(!response.body.toString('utf8').includes(mmCnKey))
+  assert.ok(!response.body.toString('utf8').includes(mmIoKey))
   const config = JSON.parse(fs.readFileSync(path.join(temp, '.sgen', 'config.json'), 'utf8'))
   assert.deepEqual(config.providers.sensenova.api_keys, [snKey])
   assert.deepEqual(config.providers.agnes.api_keys, [agnesKey])
+  assert.deepEqual(config.providers.minimaxcn.api_keys, [mmCnKey])
+  assert.deepEqual(config.providers.minimax.api_keys, [mmIoKey])
+  assert.equal(config.minimax_order, 'minimax,minimaxcn')
   assert.deepEqual(readArgs(argsFile).find((argv) => argv[0] === 'config' && argv[1] === 'set'), [
     'config',
     'set',
@@ -345,6 +361,12 @@ test('两家服务商的独立 Key 可以一次保存', async (t) => {
     snKey,
     'agnes.api_keys',
     agnesKey,
+    'minimaxcn.api_keys',
+    mmCnKey,
+    'minimax.api_keys',
+    mmIoKey,
+    'minimax_order',
+    'minimax,minimaxcn',
   ])
 })
 
@@ -446,9 +468,10 @@ test('面板摘要显示正在生效的内置默认地址和模型', async (t) =
   assert.equal(state.providers.agnes.base_url, 'https://catalog-agnes.example.com/v1')
   assert.equal(state.default_models.image, 'catalog-image-default')
   assert.equal(state.default_models.video, 'catalog-video-default')
-  assert.equal(state.models.length, 4)
+  assert.equal(state.models.length, 6)
   assert.equal(state.models.filter((model) => model.provider === 'sensenova').length, 2)
   assert.equal(state.models.filter((model) => model.provider === 'agnes' && model.type === 'video').length, 1)
+  assert.equal(state.models.filter((model) => model.provider === 'minimax').length, 2)
 })
 
 test('试验场生成图片：参考图、参数、产物索引和文件预览形成闭环', async (t) => {

@@ -2,14 +2,43 @@
 // size 语义：tiers=档位常量；wxh=true 允许精确像素（不本地校验）；wxh 为对象则按规则校验；wxh=null 不支持精确像素
 // pixels：档位+比例 → 服务端实际要求的精确像素（仅商汤 u1.5-fast 需要）
 // ratios：支持 --ratio 的模型列出可选值；null 表示不支持该参数
+// free / pricing：收费模型必须写明计费口径；内置默认模型必须是免费模型（assertCatalog 强制）
+// 视频 request.family 决定请求体如何组装与如何轮询（Agnes / MiniMax H3 V2 协议不同）
 
 export const PROVIDERS = {
   sensenova: { label: '商汤', base_url: 'https://token.sensenova.cn/v1' },
   agnes: { label: 'Agnes', base_url: 'https://apihub.agnes-ai.com/v1' },
+  minimaxcn: { label: 'MiniMax 国内版', modelLabel: 'MiniMax', base_url: 'https://api.minimax.cn' },
+  minimax: { label: 'MiniMax 国际版', modelLabel: 'MiniMax', base_url: 'https://api.minimax.io' },
 }
+
+// MiniMax 国内版与国际版账号、Key、域名独立但模型 ID 相同，可同时配置并按优先级使用
+export const MINIMAX_PROVIDERS = ['minimaxcn', 'minimax']
+export const DEFAULT_MINIMAX_ORDER = ['minimaxcn', 'minimax']
 
 export const DEFAULT_IMAGE_MODEL = 'sensenova-u1.5-lite'
 export const DEFAULT_VIDEO_MODEL = 'agnes-video-2.5-flash'
+
+// area=true：wxh 的 min/max 约束的是宽×高面积而非单边（MiniMax H3-Image 的规则）
+const H3_IMAGE_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '9:21', '4:5', '5:4']
+const H3_IMAGE_SIZE = {
+  tiers: ['1K', '2K', '4K'],
+  default: '4K',
+  wxh: { min: 655360, max: 20000000, maxRatio: 3, area: true },
+}
+const H3_VIDEO_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
+const H3_VIDEO_REQUEST = {
+  family: 'minimax-h3',
+  modes: ['text', 'keyframe', 'reference'],
+  media: {
+    maxRefImages: 9,
+    maxRefAudios: 3,
+    maxRefVideos: 3,
+    refAudio: true,
+    refVideo: true,
+    firstFrameForcesAdaptive: true,
+  },
+}
 
 export const MODELS = [
   {
@@ -107,37 +136,130 @@ export const MODELS = [
     note: '体验价 $0；尺寸用精确像素写法（如 1024x768）',
   },
   {
+    id: 'MiniMax-H3-Image',
+    provider: 'minimax',
+    type: 'image',
+    api: 'minimax-h3',
+    free: false,
+    sync: true,
+    caps: ['文生图', '图生图', '编辑≤16 张'],
+    input: { referenceImages: true, maxReferenceImages: 16 },
+    // 档位（1K/2K/4K）→ area + aspect_ratio；精确像素 → size=WxH（二者互斥，由请求层组装）
+    size: H3_IMAGE_SIZE,
+    ratios: H3_IMAGE_RATIOS,
+    pricing: '按 token 计费，约 ¥0.14/张（1K 文生图）起；M Plan 各档均含',
+    note: '收费；默认 4K（限时 5 折）；M Plan 订阅 Key 可用；结果 URL 24 小时失效，工具已自动下载',
+  },
+  {
+    id: 'MiniMax-H3-Image-Highspeed',
+    provider: 'minimax',
+    type: 'image',
+    api: 'minimax-h3',
+    free: false,
+    sync: true,
+    caps: ['文生图', '图生图', '编辑≤16 张'],
+    input: { referenceImages: true, maxReferenceImages: 16 },
+    size: H3_IMAGE_SIZE,
+    ratios: H3_IMAGE_RATIOS,
+    pricing: '按 token 计费，约 ¥0.23/张（1K 文生图）起；M Plan Explore/Build 含',
+    note: '收费；高速版，参数与标准版相同；默认 4K',
+  },
+  {
     id: 'agnes-video-2.5-flash',
     provider: 'agnes',
     type: 'video',
     isDefault: true,
     free: true,
     sync: false,
-    caps: ['文生视频', '首帧', '首尾帧', '参考图≤5', '参考音频'],
+    caps: ['文生视频', '首帧', '首尾帧', '参考图≤5', '参考音频≤3'],
     size: { tiers: ['720P'], wxh: null },
     ratios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     seconds: '4–12 秒（默认 5）',
     request: {
       family: 'agnes-v25',
       modes: ['text', 'keyframe', 'reference'],
-      media: { maxRefImages: 5, refAudio: true },
+      media: { maxRefImages: 5, maxRefAudios: 3, refAudio: true },
     },
     limits: { seconds: { min: 4, max: 12, default: 5 } },
     note: '限时免费 $0/秒',
   },
+  {
+    id: 'MiniMax-H3',
+    provider: 'minimax',
+    type: 'video',
+    free: false,
+    sync: false,
+    caps: ['文生视频', '首帧', '首尾帧', '参考图≤9', '参考视频≤3', '参考音频≤3'],
+    size: { tiers: ['768P', '2K'], wxh: null },
+    ratios: H3_VIDEO_RATIOS,
+    seconds: '4–15 秒（默认 5）',
+    request: H3_VIDEO_REQUEST,
+    limits: { seconds: { min: 4, max: 15, default: 5 } },
+    pricing: '按秒计费：768P ¥0.50/秒，2K ¥0.80/秒（国际版 $0.08/$0.13）',
+    note: '收费；M Plan Explore/Build 含；图生视频比例固定自适应',
+  },
+  {
+    id: 'MiniMax-H3-Highspeed',
+    provider: 'minimax',
+    type: 'video',
+    free: false,
+    sync: false,
+    caps: ['文生视频', '首帧', '首尾帧', '参考图≤9', '参考视频≤3', '参考音频≤3'],
+    size: { tiers: ['480P', '768P'], wxh: null },
+    ratios: H3_VIDEO_RATIOS,
+    seconds: '4–15 秒（默认 5）',
+    request: H3_VIDEO_REQUEST,
+    limits: { seconds: { min: 4, max: 15, default: 5 } },
+    pricing: '按秒计费：480P ¥0.26/秒，768P ¥0.40/秒（国际版 $0.04/$0.06）',
+    note: '收费；速度更快、单价更低，无 2K 档',
+  },
+  {
+    id: 'MiniMax-H3-Lite',
+    provider: 'minimax',
+    type: 'video',
+    free: false,
+    sync: false,
+    caps: ['文生视频', '首帧', '首尾帧', '参考图≤9', '参考视频≤3', '参考音频≤3'],
+    size: { tiers: ['480P', '768P'], wxh: null },
+    ratios: H3_VIDEO_RATIOS,
+    seconds: '4–15 秒（默认 5）',
+    request: {
+      ...H3_VIDEO_REQUEST,
+      // Lite 参考模式必须显式指定比例（官方文档）
+      media: { ...H3_VIDEO_REQUEST.media, ratioRequiredInReference: true },
+    },
+    limits: { seconds: { min: 4, max: 15, default: 5 } },
+    pricing: '按秒计费：480P ¥0.16/秒，768P ¥0.26/秒（国际版 $0.025/$0.04）',
+    note: '收费；最便宜档；参考模式必须显式传 --ratio',
+  },
+  {
+    id: 'MiniMax-H3-Max',
+    provider: 'minimax',
+    type: 'video',
+    free: false,
+    sync: false,
+    caps: ['文生视频', '首帧', '首尾帧', '参考图≤9', '参考视频≤3', '参考音频≤3'],
+    size: { tiers: ['480P', '768P'], wxh: null },
+    ratios: H3_VIDEO_RATIOS,
+    seconds: '5–15 秒（默认 5）',
+    request: H3_VIDEO_REQUEST,
+    limits: { seconds: { min: 5, max: 15, default: 5 } },
+    pricing: '按秒计费：480P ¥0.33/秒，768P ¥0.50/秒（国际版 $0.05/$0.08）',
+    note: '收费；H3 扩展档，时长从 5 秒起，前 2 张参考图免费',
+  },
 ]
+
+const MINIMAX_H3_IMAGE_ONLY = 'sgen 仅支持 MiniMax H3 系列图片模型，请改用 MiniMax-H3-Image 或 MiniMax-H3-Image-Highspeed'
+const MINIMAX_H3_VIDEO_ONLY = 'sgen 仅支持 MiniMax H3 系列视频模型，请改用 MiniMax-H3 / MiniMax-H3-Highspeed / MiniMax-H3-Lite / MiniMax-H3-Max'
 
 export const UNSUPPORTED_MODELS = {
   'agnes-video-v2.0': 'agnes-video-v2.0 已于 2026-09-25 退役，请改用 agnes-video-2.5-flash',
-  'agnes-video-2.5': 'agnes-video-2.5 是收费模型；sgen 仅接入免费模型',
-}
-
-export function unsupportedModelReason(id) {
-  return UNSUPPORTED_MODELS[id] ?? null
-}
-
-export function findModel(id) {
-  return MODELS.find((m) => m.id === id) ?? null
+  'agnes-video-2.5': 'agnes-video-2.5 是收费模型；Agnes 目前仅接入免费模型（如需付费视频请改用 MiniMax H3 系列）',
+  'image-01': MINIMAX_H3_IMAGE_ONLY,
+  'image-01-live': MINIMAX_H3_IMAGE_ONLY,
+  'MiniMax-Hailuo-2.3': MINIMAX_H3_VIDEO_ONLY,
+  'MiniMax-Hailuo-2.3-Fast': MINIMAX_H3_VIDEO_ONLY,
+  'MiniMax-Hailuo-02': MINIMAX_H3_VIDEO_ONLY,
 }
 
 // 已被平台改名的旧模型名：上游把 sensenova-u1-fast 换成了 sensenova-u1.5-fast，
@@ -152,6 +274,14 @@ export function resolveModelId(id) {
   return target ? { id: target, deprecatedFrom: id } : { id, deprecatedFrom: null }
 }
 
+export function unsupportedModelReason(id) {
+  return UNSUPPORTED_MODELS[id] ?? null
+}
+
+export function findModel(id) {
+  return MODELS.find((m) => m.id === id) ?? null
+}
+
 export function assertCatalog() {
   const errors = []
   const ids = new Set()
@@ -160,7 +290,8 @@ export function assertCatalog() {
     ids.add(model.id)
     if (!PROVIDERS[model.provider]) errors.push(`${model.id} 的供应商不存在：${model.provider}`)
     if (typeof model.free !== 'boolean') errors.push(`${model.id} 缺少 free 标记`)
-    if (!model.free) errors.push(`${model.id} 不是免费模型；sgen 仅收录免费模型`)
+    // 收费模型允许收录，但必须写明计费口径，调用前才会给出明确提示
+    if (!model.free && !model.pricing) errors.push(`${model.id} 是收费模型但缺少 pricing 说明`)
     if (model.type === 'image' && typeof model.input?.referenceImages !== 'boolean') {
       errors.push(`${model.id} 缺少 referenceImages 能力标记`)
     }
@@ -185,25 +316,27 @@ export function assertCatalog() {
       if (!model.isDefault) errors.push(`默认模型缺少 isDefault：${id}`)
     }
   }
-  if (errors.length) throw new Error(`模型目录不合法：\n${errors.join('\n')}`)
+  if (errors.length) throw new Error(`模型目录不合法：\n- ${errors.join('\n- ')}`)
 }
 
 // 未知模型的路由启发：按名称前缀归到供应商，其余默认商汤
 export function providerForModelId(id) {
-  return id.startsWith('agnes') ? 'agnes' : 'sensenova'
+  if (id.startsWith('agnes')) return 'agnes'
+  if (id.startsWith('MiniMax-')) return 'minimax'
+  return 'sensenova'
 }
 
 export function renderModels() {
-  const lines = []
+  const blocks = []
   for (const [type, label] of [
     ['image', '图片模型'],
     ['video', '视频模型'],
   ]) {
-    lines.push(`${label}：`)
+    const lines = []
     for (const m of MODELS.filter((x) => x.type === type)) {
       const parts = [
         `  ${m.id}`,
-        `[${PROVIDERS[m.provider].label}]`,
+        `[${PROVIDERS[m.provider].modelLabel ?? PROVIDERS[m.provider].label}]`,
         `${m.free ? '免费' : '收费'}·${m.sync ? '同步' : '异步'}${m.isDefault ? '·默认' : ''}`,
         m.caps.join('/'),
       ]
@@ -211,15 +344,18 @@ export function renderModels() {
         parts.push(`尺寸: ${m.size.tiers.join('/')}${m.size.wxh ? ' 或 WxH' : ''}`)
       } else if (m.size?.wxh) {
         parts.push('尺寸: WxH 精确像素')
+      } else {
+        parts.push('尺寸: 由比例决定')
       }
       if (m.ratios) parts.push(`比例: ${m.ratios.join('/')}`)
       if (m.seconds) parts.push(`时长: ${m.seconds}`)
+      if (m.pricing) parts.push(`计费: ${m.pricing}`)
       if (m.note) parts.push(`（${m.note}）`)
       lines.push(parts.join('  '))
     }
-    lines.push('')
+    blocks.push(`${label}：\n${lines.join('\n')}`)
   }
-  lines.push(`默认模型：sgen image → ${DEFAULT_IMAGE_MODEL}；sgen video → ${DEFAULT_VIDEO_MODEL}`)
-  lines.push('详细限制说明见项目 README。')
-  return lines.join('\n')
+  blocks.push(`默认模型：sgen image → ${DEFAULT_IMAGE_MODEL}；sgen video → ${DEFAULT_VIDEO_MODEL}`)
+  blocks.push('详细限制说明见项目 README。')
+  return blocks.join('\n\n')
 }

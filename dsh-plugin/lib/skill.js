@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const FALLBACK_DESCRIPTION =
-  '本地生图/生视频：用 SGeN 的免费模型生成图片、视频，支持图生图、首尾帧和参考素材。'
+  '本地生图/生视频：用 SGeN 生成图片、视频（商汤/Agnes 免费模型 + MiniMax 收费/M Plan 模型），支持图生图、首尾帧和参考素材。'
 
 const FALLBACK_BODY = `# sgen：生图与生视频
 
@@ -39,7 +39,7 @@ const PREAMBLE = `# sgen（DSH 插件版）
 | 查看配置、逐把测试 Key | \`sgen_config\` |
 
 命令行 \`sgen\` 仍然可用，两种方式行为一致；本机已配置的 Key 不会出现在工具参数或对话里。
-内置模型全部当前免费；已退役或收费模型会被 CLI 在本地拦截。
+内置默认模型为免费（商汤 / Agnes）；MiniMax 仅支持 H3 系列（收费，按量计费或走 M Plan 订阅额度），调用前会提醒计费，可在配置页勾选为默认。已退役和不支持的历史模型会被 CLI 在本地拦截。
 `
 
 /** 解析 SKILL.md 的简单 frontmatter（name/description 两个字段足够）。 */

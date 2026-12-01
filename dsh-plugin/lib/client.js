@@ -711,12 +711,26 @@ window.__ModuleLoader__.load({
           disabled,
           style: styles.radio,
         }),
-        h('span', { style: styles.modelId }, model.id),
+        h('span', { style: styles.modelId }, model.free === false ? `${model.id}（收费）` : model.id),
       )
     }
 
-    function ProviderCard({ provider, label, keyCount, apiKey, onApiKeyChange, models, imageModel, videoModel, onImageChange, onVideoChange, disabled }) {
-      const available = models.filter((model) => model.provider === provider)
+    function ProviderCard({ provider, label, keyCount, apiKey, onApiKeyChange, keyFields, extra, models, imageModel, videoModel, onImageChange, onVideoChange, disabled, hint }) {
+      const available = models.filter((model) =>
+        model.provider === provider && (provider !== 'minimax' || model.id.startsWith('MiniMax-H3')),
+      )
+      const fields = Array.isArray(keyFields) && keyFields.length
+        ? keyFields
+        : [
+            {
+              name: `${provider}-api-key`,
+              label: keyCount ? `API Key（已配置 ${keyCount} 把）` : 'API Key',
+              hint: hint || '多把用英文逗号分隔；留空表示不修改。',
+              count: keyCount || 0,
+              value: apiKey || '',
+              onChange: onApiKeyChange,
+            },
+          ]
       const renderType = (type, title, selected, onChange) => {
         const options = available.filter((model) => model.type === type)
         if (!options.length) return null
@@ -741,24 +755,28 @@ window.__ModuleLoader__.load({
         'section',
         { style: styles.providerModels, 'aria-label': `${label} 配置` },
         h('h3', { style: styles.providerModelTitle }, label),
-        h(
-          Field,
-          {
-            label: keyCount ? `API Key（已配置 ${keyCount} 把）` : 'API Key',
-            hint: '多把用英文逗号分隔；留空表示不修改。',
-          },
-          h('input', {
-            type: 'password',
-            name: `${provider}-api-key`,
-            value: apiKey,
-            onChange: (event) => onApiKeyChange(event.target.value),
-            placeholder: keyCount ? `已配置 ${keyCount} 把，留空保持不变` : '输入 API Key',
-            autoComplete: 'off',
-            spellCheck: false,
-            disabled,
-            style: { ...styles.input, ...styles.monoInput },
-          }),
+        fields.map((field) =>
+          h(
+            'div',
+            { key: field.name, style: { marginBottom: 10 } },
+            h(
+              Field,
+              { label: field.label, hint: field.hint },
+              h('input', {
+                type: 'password',
+                name: field.name,
+                value: field.value,
+                onChange: (event) => field.onChange(event.target.value),
+                placeholder: field.count ? `已配置 ${field.count} 把，留空保持不变` : '输入 API Key',
+                autoComplete: 'off',
+                spellCheck: false,
+                disabled,
+                style: { ...styles.input, ...styles.monoInput },
+              }),
+            ),
+          ),
         ),
+        extra || null,
         renderType('image', '图片模型（选择默认）', imageModel, onImageChange),
         renderType('video', '视频模型（选择默认）', videoModel, onVideoChange),
       )
@@ -870,6 +888,7 @@ window.__ModuleLoader__.load({
       const [kind, setKind] = React.useState('image')
       const [prompt, setPrompt] = React.useState('')
       const [model, setModel] = React.useState(defaults.image || '')
+      const [provider, setProvider] = React.useState('')
       const [size, setSize] = React.useState('')
       const [ratio, setRatio] = React.useState('')
       const [seconds, setSeconds] = React.useState('')
@@ -909,6 +928,7 @@ window.__ModuleLoader__.load({
       function changeModel(next) {
         const nextModel = models.find((item) => item.id === next && item.type === kind)
         setModel(next)
+        if (nextModel?.provider !== 'minimax') setProvider('')
         setSize(nextModel?.defaultSize || '')
         setRatio('')
         setSeconds('')
@@ -919,6 +939,7 @@ window.__ModuleLoader__.load({
         const nextModel = models.find((item) => item.id === nextModelId && item.type === next)
         setKind(next)
         setModel(nextModelId)
+        setProvider('')
         setSize(nextModel?.defaultSize || '')
         setRatio('')
         setSeconds('')
@@ -927,6 +948,7 @@ window.__ModuleLoader__.load({
 
       function clearForm() {
         setPrompt('')
+        setProvider('')
         setSize('')
         setRatio('')
         setSeconds('')
@@ -935,7 +957,7 @@ window.__ModuleLoader__.load({
 
       async function generateNow(retryTask) {
         const retry = retryTask && typeof retryTask.id === 'string' ? retryTask : null
-        const draft = retry || { kind, prompt, model, size, ratio, seconds, files }
+        const draft = retry || { kind, prompt, model, provider, size, ratio, seconds, files }
         if (running || !draft.prompt.trim()) return
         const id = makeTaskId()
         const task = {
@@ -943,6 +965,7 @@ window.__ModuleLoader__.load({
           kind: draft.kind,
           prompt: draft.prompt,
           model: draft.model,
+          provider: draft.provider || '',
           size: draft.size || '',
           ratio: draft.ratio || '',
           seconds: draft.seconds || '',
@@ -956,6 +979,7 @@ window.__ModuleLoader__.load({
         setExpandedId(id)
         try {
           const payload = { kind: draft.kind, prompt: draft.prompt, model: draft.model }
+          if (draft.provider?.trim()) payload.provider = draft.provider
           if (draft.size?.trim() && (retry || supportsSize)) payload.size = draft.size
           if (draft.ratio?.trim() && (retry || supportsRatio)) payload.ratio = draft.ratio
           if (draft.kind === 'video' && draft.seconds) payload.seconds = draft.seconds
@@ -992,13 +1016,18 @@ window.__ModuleLoader__.load({
       const modelGroups = [
         ['sensenova', '商汤 SenseNova'],
         ['agnes', 'Agnes'],
+        ['minimax', 'MiniMax H3（收费）'],
       ].map(([provider, label]) => {
-        const options = models.filter((item) => item.provider === provider && item.type === kind)
+        const options = models.filter(
+          (item) => item.provider === provider && item.type === kind && (provider !== 'minimax' || item.id.startsWith('MiniMax-H3')),
+        )
         if (!options.length) return null
         return h(
           'optgroup',
           { key: provider, label },
-          options.map((item) => h('option', { key: item.id, value: item.id }, item.id)),
+          options.map((item) =>
+            h('option', { key: item.id, value: item.id }, item.free === false ? `${item.id}（收费）` : item.id),
+          ),
         )
       })
 
@@ -1058,6 +1087,25 @@ window.__ModuleLoader__.load({
                 modelGroups,
               ),
             ),
+            selected?.provider === 'minimax'
+              ? h(
+                  Field,
+                  { label: 'MiniMax 通道', hint: '默认按配置的 minimax_order 优先级自动切换。' },
+                  h(
+                    'select',
+                    {
+                      name: 'provider',
+                      value: provider,
+                      onChange: (event) => setProvider(event.target.value),
+                      disabled: running,
+                      style: styles.input,
+                    },
+                    h('option', { value: '' }, '自动（按优先级）'),
+                    h('option', { value: 'minimaxcn' }, '国内版（minimaxcn）'),
+                    h('option', { value: 'minimax' }, '国际版（minimax）'),
+                  ),
+                )
+              : null,
             h(
               Field,
               { label: '尺寸', hint: supportsSize ? '可选择档位或输入精确像素。' : '当前模型无需设置尺寸。' },
@@ -1089,7 +1137,10 @@ window.__ModuleLoader__.load({
             kind === 'video'
               ? h(
                   Field,
-                  { label: '时长（秒）', hint: secondsRule ? `${secondsRule.min}–${secondsRule.max} 秒，默认 ${secondsRule.default} 秒。` : '留空使用模型默认值。' },
+                  {
+                    label: '时长（秒）',
+                    hint: secondsRule ? `${secondsRule.min}–${secondsRule.max} 秒，默认 ${secondsRule.default} 秒。` : '留空使用模型默认值。',
+                  },
                   h('input', {
                     type: 'number',
                     name: 'seconds',
@@ -1219,8 +1270,12 @@ window.__ModuleLoader__.load({
 
     function ConfigPanel({ state, onSaved }) {
       const providers = state.providers || {}
-      const [apiKeys, setApiKeys] = React.useState({ sensenova: '', agnes: '' })
+      const [apiKeys, setApiKeys] = React.useState({ sensenova: '', agnes: '', minimaxcn: '', minimax: '' })
       const defaults = state.default_models || {}
+      const initialOrder = Array.isArray(state.minimax_order) && state.minimax_order.length
+        ? state.minimax_order.join(',')
+        : 'minimaxcn,minimax'
+      const [minimaxOrder, setMinimaxOrder] = React.useState(initialOrder)
       const [imageModel, setImageModel] = React.useState(defaults.image || '')
       const [videoModel, setVideoModel] = React.useState(defaults.video || '')
       const [saving, setSaving] = React.useState(false)
@@ -1239,8 +1294,9 @@ window.__ModuleLoader__.load({
         const payload = { api_keys: apiKeys }
         if (imageModel.trim() !== (defaults.image || '')) payload.default_image_model = imageModel
         if (videoModel.trim() !== (defaults.video || '')) payload.default_video_model = videoModel
+        if (minimaxOrder !== initialOrder) payload.minimax_order = minimaxOrder
         const changed = Object.values(apiKeys).some((key) => key.trim()) ||
-          ['default_image_model', 'default_video_model'].some((key) => payload[key] !== undefined)
+          ['default_image_model', 'default_video_model', 'minimax_order'].some((key) => payload[key] !== undefined)
         if (!changed) {
           setMessage('没有需要保存的修改。')
           return
@@ -1248,9 +1304,12 @@ window.__ModuleLoader__.load({
         setSaving(true)
         try {
           const next = await saveSettings(payload)
-          setApiKeys({ sensenova: '', agnes: '' })
+          setApiKeys({ sensenova: '', agnes: '', minimaxcn: '', minimax: '' })
           setImageModel(next.default_models?.image || '')
           setVideoModel(next.default_models?.video || '')
+          if (Array.isArray(next.minimax_order) && next.minimax_order.length) {
+            setMinimaxOrder(next.minimax_order.join(','))
+          }
           setMessage('配置已保存，后续生成立即使用新设置。')
           onSaved(next)
         } catch (cause) {
@@ -1272,7 +1331,7 @@ window.__ModuleLoader__.load({
         h(
           'form',
           { onSubmit: submit },
-          h('div', { style: styles.modelIntro }, '每家服务商独立配置；勾选默认模型后点击“保存配置”生效。'),
+          h('div', { style: styles.modelIntro }, '每家服务商独立配置；MiniMax 国内版与国际版可同时生效并设置优先级。'),
           h(
             'div',
             { style: styles.providerModelGrid },
@@ -1295,6 +1354,63 @@ window.__ModuleLoader__.load({
               keyCount: providers.agnes?.keys || 0,
               apiKey: apiKeys.agnes,
               onApiKeyChange: (value) => updateApiKey('agnes', value),
+              models: state.models || [],
+              imageModel,
+              videoModel,
+              onImageChange: setImageModel,
+              onVideoChange: setVideoModel,
+              disabled: saving,
+            }),
+            h(ProviderCard, {
+              provider: 'minimax',
+              label: 'MiniMax',
+              keyFields: [
+                {
+                  name: 'minimaxcn-api-key',
+                  label: providers.minimaxcn?.keys
+                    ? `国内版 API Key（minimaxcn · 已配置 ${providers.minimaxcn.keys} 把）`
+                    : '国内版 API Key（minimaxcn）',
+                  hint: 'api.minimax.cn；多把用英文逗号分隔，留空不修改。',
+                  count: providers.minimaxcn?.keys || 0,
+                  value: apiKeys.minimaxcn,
+                  onChange: (value) => updateApiKey('minimaxcn', value),
+                },
+                {
+                  name: 'minimax-api-key',
+                  label: providers.minimax?.keys
+                    ? `国际版 API Key（minimax · 已配置 ${providers.minimax.keys} 把）`
+                    : '国际版 API Key（minimax）',
+                  hint: 'api.minimax.io；多把用英文逗号分隔，留空不修改。',
+                  count: providers.minimax?.keys || 0,
+                  value: apiKeys.minimax,
+                  onChange: (value) => updateApiKey('minimax', value),
+                },
+              ],
+              extra: h(
+                'div',
+                { style: { marginBottom: 10 } },
+                h(
+                  Field,
+                  {
+                    label: '使用优先级',
+                    hint: '可同时填写国内版与国际版 Key 并按优先级自动切换，也可锁定单区。',
+                  },
+                  h(
+                    'select',
+                    {
+                      name: 'minimax-order',
+                      value: minimaxOrder,
+                      onChange: (event) => setMinimaxOrder(event.target.value),
+                      disabled: saving,
+                      style: styles.input,
+                    },
+                    h('option', { value: 'minimaxcn,minimax' }, '国内版优先 → 国际版（minimaxcn,minimax）'),
+                    h('option', { value: 'minimax,minimaxcn' }, '国际版优先 → 国内版（minimax,minimaxcn）'),
+                    h('option', { value: 'minimaxcn' }, '仅使用国内版（minimaxcn）'),
+                    h('option', { value: 'minimax' }, '仅使用国际版（minimax）'),
+                  ),
+                ),
+              ),
               models: state.models || [],
               imageModel,
               videoModel,
@@ -1374,7 +1490,9 @@ window.__ModuleLoader__.load({
       const providers = (state && state.providers) || {}
       const snKeys = formatNumber(providers.sensenova && providers.sensenova.keys)
       const agnesKeys = formatNumber(providers.agnes && providers.agnes.keys)
-      const totalKeys = snKeys + agnesKeys
+      const mmCnKeys = formatNumber(providers.minimaxcn && providers.minimaxcn.keys)
+      const mmIoKeys = formatNumber(providers.minimax && providers.minimax.keys)
+      const totalKeys = snKeys + agnesKeys + mmCnKeys + mmIoKeys
       const configPath = (state && state.config_path) || '~/.sgen/config.json'
       const outputDir = (state && state.playground_dir) || ''
       const version = state && state.version ? `v${state.version}` : ''
@@ -1499,6 +1617,11 @@ window.__ModuleLoader__.load({
                     value: agnesKeys,
                     hint: providers.agnes && providers.agnes.region === 'china' ? '中国版域名' : '国际版域名',
                   }),
+                  h(Stat, {
+                    label: 'MiniMax Key',
+                    value: mmCnKeys + mmIoKeys,
+                    hint: `国内 ${mmCnKeys} · 国际 ${mmIoKeys}`,
+                  }),
                 ),
                 h(ConfigPanel, {
                   state,
@@ -1548,7 +1671,7 @@ window.__ModuleLoader__.load({
                 h(
                   'p',
                   { style: styles.subtitle },
-                  `本地生图 / 生视频 · 商汤 SenseNova + Agnes${version ? ` · ${version}` : ''}`,
+                  `本地生图 / 生视频 · 商汤 SenseNova + Agnes + MiniMax${version ? ` · ${version}` : ''}`,
                 ),
               ),
             ),

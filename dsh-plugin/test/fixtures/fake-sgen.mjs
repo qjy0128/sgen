@@ -72,6 +72,8 @@ if (command === 'models') {
         { id: 'fake-image-alt', provider: 'sensenova', type: 'image', free: true, sync: true, isDefault: false },
         { id: 'fake-agnes-image', provider: 'agnes', type: 'image', free: true, sync: true, isDefault: false },
         { id: 'fake-video-model', provider: 'agnes', type: 'video', free: true, sync: false, isDefault: true },
+        { id: 'MiniMax-H3-Image', provider: 'minimax', type: 'image', free: false, sync: true, isDefault: false },
+        { id: 'MiniMax-H3', provider: 'minimax', type: 'video', free: false, sync: false, isDefault: false },
       ],
     })
   }
@@ -193,7 +195,14 @@ if (command === 'config') {
       const raw = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
       const sensenova = raw.providers?.sensenova ?? {}
       const agnes = raw.providers?.agnes ?? {}
+      const minimaxcn = raw.providers?.minimaxcn ?? {}
+      const minimax = raw.providers?.minimax ?? {}
       const region = agnes.region === 'china' ? 'china' : 'international'
+      const order = typeof raw.minimax_order === 'string'
+        ? raw.minimax_order.split(',').map((s) => s.trim()).filter(Boolean)
+        : Array.isArray(raw.minimax_order) && raw.minimax_order.length
+          ? raw.minimax_order
+          : ['minimaxcn', 'minimax']
       print({
         ok: true,
         config_path: file,
@@ -210,8 +219,17 @@ if (command === 'config') {
               ? 'https://catalog-agnes-china.example.com/v1'
               : 'https://catalog-agnes.example.com/v1'),
           },
+          minimaxcn: {
+            keys: Array.isArray(minimaxcn.api_keys) ? minimaxcn.api_keys.length : 0,
+            base_url: minimaxcn.base_url || 'https://catalog-minimax-cn.example.com',
+          },
+          minimax: {
+            keys: Array.isArray(minimax.api_keys) ? minimax.api_keys.length : 0,
+            base_url: minimax.base_url || 'https://catalog-minimax-io.example.com',
+          },
         },
-        env: { SENSENOVA_API_KEY: false, AGNES_API_KEY: false },
+        minimax_order: order,
+        env: { SENSENOVA_API_KEY: false, AGNES_API_KEY: false, MINIMAXCN_API_KEY: false, MINIMAX_API_KEY: false },
         default_models: {
           image: raw.default_image_model || 'catalog-image-default',
           video: raw.default_video_model || 'catalog-video-default',

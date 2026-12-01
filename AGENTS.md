@@ -1,6 +1,6 @@
 # sgen 项目
 
-面向 Agent 的免费生图/生视频命令行工具（商汤 SenseNova + Agnes）。
+面向 Agent 的生图/生视频命令行工具（商汤 SenseNova + Agnes 免费默认，另支持 MiniMax 收费 / M Plan）。
 
 ## 本仓库须知
 

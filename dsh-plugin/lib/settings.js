@@ -3,7 +3,7 @@ import path from 'node:path'
 import { expandHome, pluginSettingsPath, readPluginSettings } from './config.js'
 import { runSgen } from './run.js'
 
-const PROVIDERS = new Set(['sensenova', 'agnes'])
+const PROVIDERS = new Set(['sensenova', 'agnes', 'minimaxcn', 'minimax'])
 
 function invalid(message) {
   return Object.assign(new Error(message), { statusCode: 400 })
@@ -36,7 +36,7 @@ export async function savePanelSettings(config, input) {
     const apiKey = textField(input, 'api_key', 16_384)
     const baseUrl = textField(input, 'base_url', 2048)
     if ((apiKey || baseUrl !== undefined) && !PROVIDERS.has(provider)) {
-      throw invalid('provider 只能是 sensenova 或 agnes')
+      throw invalid('provider 只能是 sensenova、agnes、minimaxcn 或 minimax')
     }
     if (apiKey) updates.push(`${provider}.api_keys`, apiKey)
     if (baseUrl !== undefined) updates.push(`${provider}.base_url`, baseUrl)
@@ -44,8 +44,10 @@ export async function savePanelSettings(config, input) {
 
   const imageModel = textField(input, 'default_image_model', 200)
   const videoModel = textField(input, 'default_video_model', 200)
+  const minimaxOrder = textField(input, 'minimax_order', 60)
   if (imageModel !== undefined) updates.push('default_image_model', imageModel)
   if (videoModel !== undefined) updates.push('default_video_model', videoModel)
+  if (minimaxOrder !== undefined) updates.push('minimax_order', minimaxOrder)
   if (!updates.length) throw invalid('没有需要保存的配置')
 
   await runSgen(config, ['config', 'set', ...updates], {
